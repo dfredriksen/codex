@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crossterm::Command;
+#[cfg(not(windows))]
 use crossterm::SynchronizedUpdate;
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::DisableBracketedPaste;
@@ -166,6 +167,8 @@ mod tests {
 }
 
 pub fn set_modes() -> Result<()> {
+    enable_virtual_terminal_processing()?;
+
     execute!(stdout(), EnableBracketedPaste)?;
 
     enable_raw_mode()?;
@@ -179,6 +182,61 @@ pub fn set_modes() -> Result<()> {
 
     let _ = execute!(stdout(), EnableFocusChange);
     Ok(())
+}
+
+#[cfg(windows)]
+fn enable_virtual_terminal_processing() -> Result<()> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::ENABLE_PROCESSED_OUTPUT;
+    use windows_sys::Win32::System::Console::ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    use windows_sys::Win32::System::Console::GetConsoleMode;
+    use windows_sys::Win32::System::Console::GetStdHandle;
+    use windows_sys::Win32::System::Console::STD_OUTPUT_HANDLE;
+    use windows_sys::Win32::System::Console::SetConsoleMode;
+
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if handle == INVALID_HANDLE_VALUE || handle == 0 {
+        return Err(std::io::Error::from_raw_os_error(
+            unsafe { GetLastError() } as i32
+        ));
+    }
+
+    let mut mode = 0;
+    if unsafe { GetConsoleMode(handle, &mut mode) } == 0 {
+        return Err(std::io::Error::from_raw_os_error(
+            unsafe { GetLastError() } as i32
+        ));
+    }
+
+    let updated_mode = mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    if updated_mode != mode && unsafe { SetConsoleMode(handle, updated_mode) } == 0 {
+        return Err(std::io::Error::from_raw_os_error(
+            unsafe { GetLastError() } as i32
+        ));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn enable_virtual_terminal_processing() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
+fn draw_atomically<T>(draw_fn: impl FnOnce(&mut Stdout) -> Result<T>) -> Result<Result<T>> {
+    // Some Windows console hosts can lose VT processing after startup while child
+    // processes initialize. Re-enable it before each frame so refreshes continue
+    // to interpret ANSI sequences instead of printing them literally.
+    enable_virtual_terminal_processing()?;
+    let mut out = stdout();
+    Ok(draw_fn(&mut out))
+}
+
+#[cfg(not(windows))]
+fn draw_atomically<T>(draw_fn: impl FnOnce(&mut Stdout) -> Result<T>) -> Result<Result<T>> {
+    stdout().sync_update(draw_fn)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -797,7 +855,7 @@ impl Tui {
         // the synchronized update, to avoid racing with the event reader.
         let mut pending_viewport_area = self.pending_viewport_area()?;
 
-        stdout().sync_update(|_| {
+        draw_atomically(|_| {
             #[cfg(unix)]
             if let Some(prepared) = prepared_resume.take() {
                 prepared.apply(&mut self.terminal)?;
@@ -856,7 +914,7 @@ impl Tui {
     ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
         let terminal = &mut self.terminal;
         let state = &mut self.ambient_pet_image_state;
-        stdout().sync_update(|_| {
+        draw_atomically(|_| {
             match crate::pets::render_ambient_pet_image(terminal.backend_mut(), state, request) {
                 Ok(()) => Ok(Ok(())),
                 Err(crate::pets::PetImageRenderError::Terminal(err)) => Err(err),
@@ -871,7 +929,7 @@ impl Tui {
     ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
         let terminal = &mut self.terminal;
         let state = &mut self.pet_picker_preview_image_state;
-        stdout().sync_update(|_| {
+        draw_atomically(|_| {
             match crate::pets::render_pet_picker_preview_image(
                 terminal.backend_mut(),
                 state,
@@ -911,7 +969,7 @@ impl Tui {
             .suspend_context
             .prepare_resume_action(&mut self.terminal, &mut self.alt_saved_viewport);
 
-        stdout().sync_update(|_| {
+        draw_atomically(|_| {
             #[cfg(unix)]
             if let Some(prepared) = prepared_resume.take() {
                 prepared.apply(&mut self.terminal)?;
