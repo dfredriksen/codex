@@ -13,9 +13,18 @@ fn unified_exec_env_injects_defaults() {
         ("LC_CTYPE".to_string(), "C.UTF-8".to_string()),
         ("LC_ALL".to_string(), "C.UTF-8".to_string()),
         ("COLORTERM".to_string(), String::new()),
+        ("CLICOLOR".to_string(), "0".to_string()),
+        ("CLICOLOR_FORCE".to_string(), "0".to_string()),
         ("PAGER".to_string(), "cat".to_string()),
         ("GIT_PAGER".to_string(), "cat".to_string()),
         ("GH_PAGER".to_string(), "cat".to_string()),
+        ("JJ_PAGER".to_string(), "cat".to_string()),
+        ("EDITOR".to_string(), "true".to_string()),
+        ("VISUAL".to_string(), "true".to_string()),
+        ("GIT_EDITOR".to_string(), "true".to_string()),
+        ("GIT_SEQUENCE_EDITOR".to_string(), "true".to_string()),
+        ("GIT_MERGE_AUTOEDIT".to_string(), "no".to_string()),
+        ("DOCKER_BUILDKIT_PROGRESS".to_string(), "plain".to_string()),
         ("CODEX_CI".to_string(), "1".to_string()),
     ]);
 
